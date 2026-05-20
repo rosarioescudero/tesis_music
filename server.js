@@ -246,7 +246,8 @@ app.post('/api/pacientes/:index/analizar/:pista', async (req, res) => {
             body: JSON.stringify({
                 ruta_video: rutaVideo,
                 nombre_archivo: nombreArchivo,
-                ruta_audio_metronomo: rutaAudioMetronomo,
+               // ✅ DESPUÉS - manda ruta relativa desde audios/
+            ruta_audio_metronomo: path.relative(path.join(__dirname, 'audios'), rutaAudioMetronomo),
                 output_dir: outputDir
             })
         });
