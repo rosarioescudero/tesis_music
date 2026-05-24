@@ -260,7 +260,7 @@ app.post('/api/pacientes/:index/analizar/:pista', async (req, res) => {
         } catch (parseError) {
             console.error('Respuesta inválida del servidor Python:', rawText);
             return res.status(502).json({
-                error: 'El servidor Python devolvió una respuesta no válida.',
+                error: 'Error al analizar el video. Pruebe subiendo un recorte de 20 segundos del video.',
                 detalle: rawText
             });
         }
