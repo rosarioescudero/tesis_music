@@ -218,7 +218,15 @@ app.get('/api/pacientes/:index/videos', (req, res) => {
 app.delete('/api/pacientes/:index/videos/:pista', async (req, res) => {
     try {
         const { index, pista } = req.params;
-        const publicId = `tesis-music/paciente_${index}_pista_${pista}`;
+       // ✅ DESPUÉS:
+        const pacientes = leerPacientes();
+        const videoData = pacientes[Number(index)]?.videos?.[pista];
+        if (!videoData) {
+            return res.status(404).json({ error: 'Video no encontrado.' });
+        }
+        // Extraer el public_id desde la URL de Cloudinary
+        const urlSinExtension = videoData.replace(/\.[^/.]+$/, '');
+        const publicId = urlSinExtension.split('/').slice(-2).join('/'); // tesis-music/p12_pi1_...
 
         await cloudinary.uploader.destroy(publicId, { resource_type: 'video' });
 
@@ -252,9 +260,6 @@ app.post('/api/pacientes/:index/analizar/:pista', async (req, res) => {
         const rutaVideo = paciente.videos[pista]; // URL de Cloudinary
 
         // Extraer el nombre original desde la URL de Cloudinary
-        const urlParts = rutaVideo.split('/');
-        const nombreConExtension = urlParts.pop();
-        const partes = nombreConExtension.split('_');
         // Construir el nombre en el formato que espera Python
         // Ej: S12_MD_ISO120_Med01.mp4 | S12_MD_PA+33__22-40_Med01.mp4
         const evaluacion = paciente.evaluaciones_detalladas?.find(
