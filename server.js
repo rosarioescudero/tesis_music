@@ -169,8 +169,12 @@ app.post('/api/pacientes/:index/videos/:pista', upload.single('video'), async (r
 
     try {
         const { index, pista } = req.params;
-        const publicId = `paciente_${index}_pista_${pista}`;
-
+                // Preservar el nombre original del archivo (sin extensión para Cloudinary)
+        const nombreOriginal = req.file.originalname
+            .replace(/\s+/g, '_')
+            .replace(/\.[^/.]+$/, ''); // quita la extensión
+        const publicId = `paciente_${index}_pista_${pista}_${nombreOriginal}`;
+        
         const resultado = await subirACloudinary(req.file.buffer, publicId);
         const urlVideo = resultado.secure_url;
 
