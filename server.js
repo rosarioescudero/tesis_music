@@ -255,7 +255,35 @@ app.post('/api/pacientes/:index/analizar/:pista', async (req, res) => {
         const urlParts = rutaVideo.split('/');
         const nombreConExtension = urlParts.pop();
         const partes = nombreConExtension.split('_');
-        const nombreArchivo = partes.slice(3).join('_'); // Ej: S3_MD_ISO160_Med24.mp4
+        // Construir el nombre en el formato que espera Python
+        // Ej: S12_MD_ISO120_Med01.mp4 | S12_MD_PA+33__22-40_Med01.mp4
+        const evaluacion = paciente.evaluaciones_detalladas?.find(
+            ev => String(ev.nro_pista) === String(pista)
+        );
+        
+        const mano = evaluacion?.mano_evaluada === 'Derecha' ? 'MD' : 'MI';
+        const sujeto = `S${String(Number(index) + 1).padStart(2, '0')}`;
+        const medicion = `Med${String(pista).padStart(2, '0')}`;
+        
+        // Convertir el archivo de audio al código del estímulo
+        const archivoAudio = evaluacion?.archivo || '';
+        let codigoEstimulo = '';
+        
+        if (archivoAudio.includes('isocrono')) {
+            // Ej: isocronos/metronomo_isocrono120bpm.wav → ISO120
+            const bpm = archivoAudio.match(/(\d+)bpm/)?.[1] || '';
+            codigoEstimulo = `ISO${bpm}`;
+        } else if (archivoAudio.includes('PA')) {
+            // Ej: abruptos/PA+33/PA+33__22-40.wav → PA+33__22-40
+            const base = archivoAudio.split('/').pop()?.replace('.wav', '') || '';
+            codigoEstimulo = base;
+        } else if (archivoAudio.includes('PR')) {
+            // Ej: rampa/PR+10/PR+10__22-10-30.wav → PR+10__22-10-30
+            const base = archivoAudio.split('/').pop()?.replace('.wav', '') || '';
+            codigoEstimulo = base;
+        }
+        
+        const nombreArchivo = `${sujeto}_${mano}_${codigoEstimulo}_${medicion}.mp4`;
 
         const rutaAudioMetronomo = obtenerRutaAudioPaciente(index, pista);
         if (!rutaAudioMetronomo || !fs.existsSync(rutaAudioMetronomo)) {
