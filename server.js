@@ -246,8 +246,11 @@ app.post('/api/pacientes/:index/analizar/:pista', async (req, res) => {
         }
         const rutaVideo = paciente.videos[pista]; // URL de Cloudinary
 
-        // Nombre del archivo para referencia
-        const nombreArchivo = rutaVideo.split('/').pop();
+        // Extraer el nombre original desde la URL de Cloudinary
+        const urlParts = rutaVideo.split('/');
+        const nombreConExtension = urlParts.pop();
+        const partes = nombreConExtension.split('_');
+        const nombreArchivo = partes.slice(3).join('_'); // Ej: S3_MD_ISO160_Med24.mp4
 
         const rutaAudioMetronomo = obtenerRutaAudioPaciente(index, pista);
         if (!rutaAudioMetronomo || !fs.existsSync(rutaAudioMetronomo)) {
