@@ -170,11 +170,15 @@ app.post('/api/pacientes/:index/videos/:pista', upload.single('video'), async (r
     try {
         const { index, pista } = req.params;
                 // Preservar el nombre original del archivo (sin extensión para Cloudinary)
-        const nombreOriginal = req.file.originalname
+        // Nombre limpio SOLO para Cloudinary (sin caracteres inválidos)
+        const nombreParaCloudinary = req.file.originalname
             .replace(/\s+/g, '_')
             .replace(/\.[^/.]+$/, '')
-            .replace(/[%+]/g, '-'); // reemplaza % y + por guión para Cloudinary
-        const publicId = `paciente_${index}_pista_${pista}_${nombreOriginal}`;
+            .replace(/[%+<>:"/\\|?*]/g, '-');
+        const publicId = `p${index}_pi${pista}_${nombreParaCloudinary}`;
+        
+        // Nombre original completo para mandarlo al backend Python
+        const nombreOriginalCompleto = req.file.originalname.replace(/\s+/g, '_');
         
         const resultado = await subirACloudinary(req.file.buffer, publicId);
         const urlVideo = resultado.secure_url;
