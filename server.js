@@ -30,9 +30,7 @@ app.use('/audios', express.static(path.join(__dirname, 'audios')));
 app.use('/analysis_outputs', express.static(analysisOutputsDir));
 
 function leerPacientes() {
-    if (!fs.existsSync(archivoDatos)) {
-        return [];
-    }
+    if (!fs.existsSync(archivoDatos)) return [];
     return JSON.parse(fs.readFileSync(archivoDatos, 'utf-8'));
 }
 
@@ -85,7 +83,7 @@ function obtenerRutaAudioPaciente(index, pista) {
     return null;
 }
 
-// Multer en memoria (no guarda en disco, sube directo a Cloudinary)
+// Multer en memoria
 const upload = multer({
     storage: multer.memoryStorage(),
     limits: { fileSize: 500 * 1024 * 1024 },
@@ -98,7 +96,7 @@ const upload = multer({
     }
 });
 
-// Función para subir buffer a Cloudinary
+// Subir buffer a Cloudinary
 function subirACloudinary(buffer, publicId) {
     return new Promise((resolve, reject) => {
         const stream = cloudinary.uploader.upload_stream(
@@ -158,10 +156,9 @@ app.patch('/api/pacientes/:index', (req, res) => {
 });
 
 // ==========================================
-// RUTAS DE VIDEOS (ahora con Cloudinary)
+// RUTAS DE VIDEOS (Cloudinary)
 // ==========================================
 
-// Subir video → va a Cloudinary, guarda la URL en pacientes.json
 app.post('/api/pacientes/:index/videos/:pista', upload.single('video'), async (req, res) => {
     if (!req.file) {
         return res.status(400).json({ error: 'No se recibió ningún archivo de video.' });
@@ -169,21 +166,18 @@ app.post('/api/pacientes/:index/videos/:pista', upload.single('video'), async (r
 
     try {
         const { index, pista } = req.params;
-                // Preservar el nombre original del archivo (sin extensión para Cloudinary)
-        // Nombre limpio SOLO para Cloudinary (sin caracteres inválidos)
+
+        // Nombre limpio para Cloudinary (sin caracteres inválidos)
         const nombreParaCloudinary = req.file.originalname
             .replace(/\s+/g, '_')
             .replace(/\.[^/.]+$/, '')
             .replace(/[%+<>:"/\\|?*]/g, '-');
         const publicId = `p${index}_pi${pista}_${nombreParaCloudinary}`;
-        
-        // Nombre original completo para mandarlo al backend Python
-        const nombreOriginalCompleto = req.file.originalname.replace(/\s+/g, '_');
-        
+
         const resultado = await subirACloudinary(req.file.buffer, publicId);
         const urlVideo = resultado.secure_url;
 
-        // Guardar la URL de Cloudinary en pacientes.json
+        // Guardar URL en pacientes.json
         const pacientes = leerPacientes();
         if (!pacientes[Number(index)]) {
             return res.status(404).json({ error: 'Paciente no encontrado.' });
@@ -204,34 +198,28 @@ app.post('/api/pacientes/:index/videos/:pista', upload.single('video'), async (r
     }
 });
 
-// Obtener videos → lee las URLs de Cloudinary desde pacientes.json
 app.get('/api/pacientes/:index/videos', (req, res) => {
     const pacientes = leerPacientes();
     const paciente = pacientes[Number(req.params.index)];
-    if (!paciente) {
-        return res.json({ videos: {} });
-    }
+    if (!paciente) return res.json({ videos: {} });
     res.json({ videos: paciente.videos || {} });
 });
 
-// Eliminar video → lo borra de Cloudinary y de pacientes.json
 app.delete('/api/pacientes/:index/videos/:pista', async (req, res) => {
     try {
         const { index, pista } = req.params;
-       // ✅ DESPUÉS:
         const pacientes = leerPacientes();
-        const videoData = pacientes[Number(index)]?.videos?.[pista];
-        if (!videoData) {
-            return res.status(404).json({ error: 'Video no encontrado.' });
+        const urlVideo = pacientes[Number(index)]?.videos?.[pista];
+
+        if (urlVideo) {
+            // Extraer el public_id desde la URL de Cloudinary
+            const urlSinExtension = urlVideo.replace(/\.[^/.]+$/, '');
+            const partes = urlSinExtension.split('/');
+            const publicId = partes.slice(-2).join('/'); // tesis-music/p12_pi1_...
+            await cloudinary.uploader.destroy(publicId, { resource_type: 'video' });
         }
-        // Extraer el public_id desde la URL de Cloudinary
-        const urlSinExtension = videoData.replace(/\.[^/.]+$/, '');
-        const publicId = urlSinExtension.split('/').slice(-2).join('/'); // tesis-music/p12_pi1_...
 
-        await cloudinary.uploader.destroy(publicId, { resource_type: 'video' });
-
-        const pacientes = leerPacientes();
-        if (pacientes[Number(index)] && pacientes[Number(index)].videos) {
+        if (pacientes[Number(index)]?.videos) {
             delete pacientes[Number(index)].videos[pista];
             guardarPacientes(pacientes);
         }
@@ -251,43 +239,35 @@ app.post('/api/pacientes/:index/analizar/:pista', async (req, res) => {
     try {
         const { index, pista } = req.params;
 
-        // Obtener URL del video desde pacientes.json (ahora es URL de Cloudinary)
         const pacientes = leerPacientes();
         const paciente = pacientes[Number(index)];
         if (!paciente || !paciente.videos || !paciente.videos[pista]) {
             return res.status(404).json({ error: 'No se encontró el video de esta pista.' });
         }
+
         const rutaVideo = paciente.videos[pista]; // URL de Cloudinary
 
-        // Extraer el nombre original desde la URL de Cloudinary
-        // Construir el nombre en el formato que espera Python
-        // Ej: S12_MD_ISO120_Med01.mp4 | S12_MD_PA+33__22-40_Med01.mp4
+        // Construir nombre en el formato que espera Python
         const evaluacion = paciente.evaluaciones_detalladas?.find(
             ev => String(ev.nro_pista) === String(pista)
         );
-        
+
         const mano = evaluacion?.mano_evaluada === 'Derecha' ? 'MD' : 'MI';
         const sujeto = `S${String(Number(index) + 1).padStart(2, '0')}`;
         const medicion = `Med${String(pista).padStart(2, '0')}`;
-        
-        // Convertir el archivo de audio al código del estímulo
+
         const archivoAudio = evaluacion?.archivo || '';
         let codigoEstimulo = '';
-        
+
         if (archivoAudio.includes('isocrono')) {
-            // Ej: isocronos/metronomo_isocrono120bpm.wav → ISO120
             const bpm = archivoAudio.match(/(\d+)bpm/)?.[1] || '';
             codigoEstimulo = `ISO${bpm}`;
         } else if (archivoAudio.includes('PA')) {
-            // Ej: abruptos/PA+33/PA+33__22-40.wav → PA+33__22-40
-            const base = archivoAudio.split('/').pop()?.replace('.wav', '') || '';
-            codigoEstimulo = base;
+            codigoEstimulo = archivoAudio.split('/').pop()?.replace('.wav', '') || '';
         } else if (archivoAudio.includes('PR')) {
-            // Ej: rampa/PR+10/PR+10__22-10-30.wav → PR+10__22-10-30
-            const base = archivoAudio.split('/').pop()?.replace('.wav', '') || '';
-            codigoEstimulo = base;
+            codigoEstimulo = archivoAudio.split('/').pop()?.replace('.wav', '') || '';
         }
-        
+
         const nombreArchivo = `${sujeto}_${mano}_${codigoEstimulo}_${medicion}.mp4`;
 
         const rutaAudioMetronomo = obtenerRutaAudioPaciente(index, pista);
